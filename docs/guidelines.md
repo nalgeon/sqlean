@@ -93,6 +93,7 @@ Sqlean runs inside other people's processes, so UB counts as a security bug. The
 - Everything not in the public header is `static`: the bundle links all modules together, so a stray symbol can collide.
 - No mutable global state: an extension runs in many connections on many threads. File and function `static` variables are `const`. Per-connection state goes in the user data, per-statement state in auxdata.
 - Compile cleanly with `-Wall -Wextra -Werror` and format with `clang-format`.
+- Stay within standard C11, since MSVC builds the sources too (sqlean.py on Windows). GCC and Clang silently accept some extensions that MSVC rejects: a file-scope initializer can't use another `const` variable, which is not a constant expression in C, so write a literal with its derivation in a comment (`Second` in `time/duration.c`).
 - Comments match the code. When code changes, check every comment and doc that describes it.
 
 ## Binding layer

@@ -13,12 +13,14 @@
 #include "time/timex.h"
 
 // Common durations.
+// In C, a const variable is not a constant expression, so a file-scope
+// initializer can't use one (MSVC rejects it). Hence the literals.
 const Duration Nanosecond = 1;
-const Duration Microsecond = 1000 * Nanosecond;
-const Duration Millisecond = 1000 * Microsecond;
-const Duration Second = 1000 * Millisecond;
-const Duration Minute = 60 * Second;
-const Duration Hour = 60 * Minute;
+const Duration Microsecond = 1000;      // 1000 * Nanosecond
+const Duration Millisecond = 1000000;   // 1000 * Microsecond
+const Duration Second = 1000000000;     // 1000 * Millisecond
+const Duration Minute = 60000000000LL;  // 60 * Second
+const Duration Hour = 3600000000000LL;  // 60 * Minute
 
 #pragma region Conversion
 
