@@ -10,9 +10,27 @@ env:
     SQLITE_RELEASE_YEAR: "2024"
     SQLITE_VERSION: "3470200"
 
+permissions:
+    contents: write
+
 jobs:
+    release:
+        name: Create draft release
+        runs-on: ubuntu-latest
+        steps:
+            - name: Create draft release
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  GH_REPO: ${{ github.repository }}
+                  TAG: ${{ github.ref_name }}
+              run: |
+                  # Keep an existing release (e.g. on re-run), otherwise create a draft.
+                  gh release view "$TAG" > /dev/null 2>&1 ||
+                      gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes ""
+
     publish:
         name: Publish for ${{ matrix.os }}
+        needs: release
         runs-on: ${{ matrix.os }}
         strategy:
             matrix:
@@ -54,9 +72,9 @@ jobs:
                   make pack-macos
 
             - name: Upload binaries to release
-              uses: svenstaro/upload-release-action@v2
-              with:
-                  repo_token: ${{ secrets.GITHUB_TOKEN }}
-                  file: dist/*.zip
-                  file_glob: true
-                  tag: ${{ github.ref }}
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  GH_REPO: ${{ github.repository }}
+                  TAG: ${{ github.ref_name }}
+              run: gh release upload "$TAG" dist/*.zip --clobber
