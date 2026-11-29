@@ -46,6 +46,22 @@ jobs:
               shell: bash
               run: make build
 
+            - name: Set up MSVC
+              if: matrix.os == 'windows-latest'
+              uses: ilammy/msvc-dev-cmd@v1
+
+            # Downstream projects (sqlean.py) build the sources with MSVC,
+            # which is stricter than GCC and Clang. Compile only.
+            - name: Compile with MSVC
+              if: matrix.os == 'windows-latest'
+              shell: pwsh
+              run: |
+                  # The module sources and the bundle entry point, without the amalgamation.
+                  $files = @(Get-ChildItem src -Directory | Get-ChildItem -Recurse -Filter *.c).FullName
+                  $files += 'src/sqlite3-sqlean.c'
+                  cl /nologo /c /std:c11 /Isrc /FIsrc/regexp/constants.h "/Fo$env:RUNNER_TEMP/" $files
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
             - name: Build for macOS
               if: matrix.os == 'macos-latest'
               run: make build
