@@ -363,14 +363,7 @@ static Time time_date64(int64_t year,
     return (Time){uint64_to_int64(abs + (uint64_t)absolute_to_internal), (int32_t)nsec64};
 }
 
-Time time_date(int year,
-               int month,
-               int day,
-               int hour,
-               int min,
-               int sec,
-               int nsec,
-               int offset_sec) {
+Time time_date(int year, int month, int day, int hour, int min, int sec, int nsec, int offset_sec) {
     return time_date64(year, month, day, hour, min, sec, nsec, offset_sec);
 }
 
@@ -575,8 +568,8 @@ static int clamp_int(int64_t v) {
 
 // time_tm returns the Time corresponding to the given calendar time at the given timezone offset.
 Time time_tm(struct tm tm, int offset_sec) {
-    return time_date64((int64_t)tm.tm_year + 1900, (int64_t)tm.tm_mon + 1, tm.tm_mday,
-                       tm.tm_hour, tm.tm_min, tm.tm_sec, 0, offset_sec);
+    return time_date64((int64_t)tm.tm_year + 1900, (int64_t)tm.tm_mon + 1, tm.tm_mday, tm.tm_hour,
+                       tm.tm_min, tm.tm_sec, 0, offset_sec);
 }
 
 // time_to_tm returns t in the given timezone offset as a calendar time.
@@ -676,8 +669,7 @@ Duration time_sub(Time t, Time u) {
     // an out-of-range difference cannot reconstruct t, and the result
     // clamps to MIN/MAX_DURATION.
     uint64_t sec = (uint64_t)t.sec - (uint64_t)u.sec;
-    int64_t d =
-        uint64_to_int64(sec * (uint64_t)Second + (uint64_t)(int64_t)(t.nsec - u.nsec));
+    int64_t d = uint64_to_int64(sec * (uint64_t)Second + (uint64_t)(int64_t)(t.nsec - u.nsec));
     if (time_equal(time_add(u, d), t)) {
         return d;  // d is correct
     }

@@ -73,14 +73,7 @@ Time time_now(void);
 // time_date returns the Time corresponding to
 // yyyy-mm-dd hh:mm:ss + nsec nanoseconds
 // with the given timezone offset in seconds.
-Time time_date(int year,
-               int month,
-               int day,
-               int hour,
-               int min,
-               int sec,
-               int nsec,
-               int offset_sec);
+Time time_date(int year, int month, int day, int hour, int min, int sec, int nsec, int offset_sec);
 
 // Time parts.
 
