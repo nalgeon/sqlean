@@ -5,11 +5,10 @@ Examples below use the `stats` extension; you can specify any other supported ex
 - [Download](#download)
 - [Install: Command-line interface](#install-command-line-interface)
 - [Install: GUI database browser](#install-gui-database-browser)
-- [Install: rqlite](#install-rqlite)
 - [Install: Python](#install-python)
 - [Install: Node.js](#install-nodejs)
-- [Install: Browser JavaScript](#install-browser-javascript)
 - [Install: Go](#install-go)
+- [Install: rqlite](#install-rqlite)
 
 ## Download
 
@@ -71,25 +70,26 @@ Linux/macOS:
 select load_extension('/Users/anton/Downloads/stats');
 ```
 
-## Install: rqlite
-
-To load extensions in [rqlite](https://www.rqlite.io), first download a suitable release (x64 for Linux is demonstrated below):
-
-```bash
-curl -L https://github.com/nalgeon/sqlean/releases/latest/download/sqlean-linux-x64.zip -o sqlean.zip
-```
-
-Then pass the zipfile to rqlite when you start the rqlite node:
-
-```bash
-rqlited -extensions-path=sqlean.zip data
-```
-
-See full details on [rqlite.io](https://rqlite.io/docs/guides/extensions/).
-
 ## Install: Python
 
-Use the default `sqlite3` module to load the extension.
+Install the `sqlean.py` package, which is a drop-in replacement for the default `sqlite3` module:
+
+```text
+pip install sqlean.py
+```
+
+All extensions are already included. Enable them before connecting to the database:
+
+```python
+import sqlean
+sqlean.extensions.enable_all()
+
+conn = sqlean.connect(":memory:")
+conn.execute("select stats_median(value) from stats_seq(1, 99)")
+conn.close()
+```
+
+Alternatively, use the default `sqlite3` module and load extensions manually.
 
 Windows:
 
@@ -139,26 +139,6 @@ const db = new sqlite3(":memory:");
 db.loadExtension("/Users/anton/Downloads/stats");
 db.exec("select stats_median(value) from stats_seq(1, 99)");
 db.close();
-```
-
-## Install: Browser JavaScript
-
-Use the [sqlean.js](https://github.com/nalgeon/sqlean.js) package:
-
-```js
-import sqlite3Init from "./sqlean.mjs";
-
-async function init() {
-    return await sqlite3Init({
-        print: console.log,
-        printErr: console.error,
-    });
-}
-
-init().then((sqlite3) => {
-    const db = new sqlite3.oo1.DB();
-    db.exec("select stats_median(value) from stats_seq(1, 99)");
-});
 ```
 
 ## Install: Go
@@ -218,3 +198,19 @@ func main() {
 ```
 
 Note that we use the same identifier `sqlite_ext` in the `sql.Register` and `sql.Open`.
+
+## Install: rqlite
+
+To load extensions in [rqlite](https://www.rqlite.io), first download a suitable release (x64 for Linux is demonstrated below):
+
+```bash
+curl -L https://github.com/nalgeon/sqlean/releases/latest/download/sqlean-linux-x64.zip -o sqlean.zip
+```
+
+Then pass the zipfile to rqlite when you start the rqlite node:
+
+```bash
+rqlited -extensions-path=sqlean.zip data
+```
+
+See full details on [rqlite.io](https://rqlite.io/docs/guides/extensions/).
