@@ -39,8 +39,12 @@ else
 
 ifeq ($(OS),Windows_NT)
 HOST := windows
+# Git for Windows no longer ships unzip, and its GNU tar can't read zip files,
+# so use the bsdtar that comes with Windows.
+UNZIP := $(subst \,/,$(or $(SystemRoot),$(SYSTEMROOT),C:/Windows))/System32/tar.exe -xf
 else
 HOST := $(shell uname -s)
+UNZIP := unzip
 endif
 
 # A variant is the compiler, the flags and the output directory.
@@ -259,10 +263,10 @@ prepare-dist:
 
 download-sqlite:
 	curl -L http://sqlite.org/$(SQLITE_RELEASE_YEAR)/sqlite-amalgamation-$(SQLITE_VERSION).zip --output src.zip
-	unzip src.zip
+	$(UNZIP) src.zip
 	mv sqlite-amalgamation-$(SQLITE_VERSION)/* src
 	rm -rf src.zip sqlite-amalgamation-$(SQLITE_VERSION)
-# unzip keeps the archive timestamps, which can be older than the targets built from the previous version
+# Extracting keeps the archive timestamps, which can be older than the targets built from the previous version
 	touch src/sqlite3.c src/sqlite3.h src/sqlite3ext.h src/shell.c
 
 # Release builds, each into its own directory (Windows uses `make build`).
