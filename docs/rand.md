@@ -161,7 +161,9 @@ select rand_exp(2);
 [rand_keyed_int](#rand_keyed_int) •
 [rand_keyed_float](#rand_keyed_float)
 
-Each keyed function takes a `seed` (a 64-bit integer) and a `key`. The key can be an integer, a float, text or a blob. Different types give different values even if they look alike, so `42` and `'42'` are different keys. The values are stable: they will stay the same in future versions of the extension and on every platform.
+Each keyed function takes a `seed` (a 64-bit integer) and a `key`. The key can be an integer, a float, text or a blob. Different types give different values even if they look alike, so `42`, `42.0` and `'42'` are different keys (numeric text is not converted). Text keys give the same values whatever the database encoding.
+
+The values are stable: they will stay the same in future versions of the extension and on every platform. The key is hashed with SipHash-2-4, keyed with the seed and the key's type, and the hash seeds a PCG generator. So `rand_keyed_int(seed, key, lo, hi)` gives the same value as `rand_int(lo, hi)` right after `rand_seed(hash, 0)`.
 
 ### rand_keyed_int
 
@@ -172,8 +174,11 @@ rand_keyed_int(seed, key[, lo, hi])
 Returns an integer from `lo` to `hi` (both included), derived from `seed` and `key`. Without `lo` and `hi`, returns any 64-bit integer.
 
 ```sql
-select rand_keyed_int(42, 'alice', 1, 6) = rand_keyed_int(42, 'alice', 1, 6);
--- 1
+select rand_keyed_int(42, 'alice', 1, 6);
+-- 3
+
+select rand_keyed_int(42, 'alice');
+-- 6298787924611072324
 ```
 
 Assign each user to one of four test groups, so that a user always stays in the same group:
@@ -189,6 +194,14 @@ rand_keyed_float(seed, key[, lo, hi])
 ```
 
 Returns a float from `lo` (included) to `hi` (excluded), derived from `seed` and `key`. Without `lo` and `hi`, from `0` to `1`.
+
+```sql
+select rand_keyed_float(42, 'alice');
+-- 0.305938113411721
+
+select rand_keyed_float(42, 'alice', -1, 1);
+-- -0.388123773176559
+```
 
 Select a reproducible 10% sample of the rows (change the seed to get another sample):
 
@@ -233,7 +246,7 @@ select hex(rand_secure_blob(16));
 
 The PCG generator, bounded integers and the normal and exponential distributions are ported from Go's [math/rand/v2](https://pkg.go.dev/math/rand/v2) package.
 
-After `rand_seed(s1, s2)`, `rand_int`, and `rand_float` give the same values as Go's `rand.New(rand.NewPCG(s1, s2))` (with `Uint64`, `Int64N` and `Float64`). `rand_norm` and `rand_exp` use the same algorithm as Go's `NormFloat64` and `ExpFloat64`, but rarely, their values can differ in the last digits, because the C math library and Go's round some results differently. The same goes for different platforms.
+The keyed functions use [SipHash](https://github.com/veorq/SipHash) by Jean-Philippe Aumasson and Daniel J. Bernstein, ported from the [Go implementation](https://github.com/dchest/siphash) by Dmitry Chestnykh.
 
 ## Installation and usage
 

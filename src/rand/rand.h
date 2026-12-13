@@ -77,6 +77,37 @@ double pcg_exp_float64(PCG* p);
 
 #pragma endregion
 
+#pragma region Keyed
+
+// rand_siphash returns the SipHash-2-4 of n bytes at data, with the 128-bit
+// key k0, k1. data may be NULL if n is 0.
+uint64_t rand_siphash(uint64_t k0, uint64_t k1, const void* data, size_t n);
+
+// RandKeyType is the type of a key. The values are part of the keyed values
+// and must never change.
+typedef enum {
+    RAND_KEY_INTEGER = 1,
+    RAND_KEY_FLOAT = 2,
+    RAND_KEY_TEXT = 3,
+    RAND_KEY_BLOB = 4,
+} RandKeyType;
+
+// rand_keyed_hash returns the hash of a key of the given type, encoded
+// as n bytes at data (data may be NULL if n is 0), with the given seed.
+uint64_t rand_keyed_hash(int64_t seed, RandKeyType type, const void* data, size_t n);
+
+// rand_keyed_hash_int returns the hash of an integer key with the given seed.
+uint64_t rand_keyed_hash_int(int64_t seed, int64_t key);
+
+// rand_keyed_hash_float returns the hash of a float key with the given seed.
+uint64_t rand_keyed_hash_float(int64_t seed, double key);
+
+// rand_keyed_pcg returns the generator that the keyed values are drawn from,
+// given the hash of the key.
+PCG rand_keyed_pcg(uint64_t hash);
+
+#pragma endregion
+
 #pragma region Ranges
 
 // rand_uint64n stores a value from [0, n) in *out, drawn from src without

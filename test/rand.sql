@@ -175,6 +175,88 @@ select '15_17', (select count(*) from generate_series(1, 100) where rand_exp(1e-
 select '15_18', rand_seed(42) is null;
 select '15_19', printf('%.15g', rand_exp(0.5)) = '2.57380344535687';
 
+-- rand_keyed_int
+-- golden values: they must never change
+select '21_01', rand_keyed_int(42, 'alice') = 6298787924611072324;
+select '21_02', rand_keyed_int(42, 'alice', 1, 6) = 3;
+select '21_03', rand_keyed_int(42, 'bob', 1, 6) = 6;
+select '21_04', rand_keyed_int(42, 42) = -5435919907919555664;
+select '21_05', rand_keyed_int(42, 42.0) = -4059332202829530705;
+select '21_06', rand_keyed_int(42, '42') = -1032543663616031813;
+select '21_07', rand_keyed_int(42, x'3432') = 5128198622905873138;
+select '21_08', rand_keyed_int(42, '') = -2680592827559421948;
+select '21_09', rand_keyed_int(42, x'') = -8582679004155679425;
+select '21_10', rand_keyed_int(42, 0.0) = -7528268590655246410;
+select '21_11', rand_keyed_int(42, -0.0) = -7528268590655246410;
+select '21_12', rand_keyed_int(42, 1.5) = 9164788196161662914;
+select '21_13', rand_keyed_int(42, 'привет') = 6308779580875092306;
+select '21_14', rand_keyed_int(-1, -9223372036854775808) = 1459437082169027247;
+select '21_15', rand_keyed_int(-9223372036854775808, 9223372036854775807) = 1534626738053231939;
+select '21_16', rand_keyed_int(0, 0) = -9212122465100656841;
+select '21_17', rand_keyed_int(2026, 1, 1, 4) = 4;
+select '21_18', rand_keyed_int(7, 100, -10, 10) = 3;
+select '21_19', rand_keyed_int(7, 100, -9223372036854775808, 9223372036854775807) = 2946987189506695974;
+-- the same seed and key give the same value
+select '21_20', rand_keyed_int(42, 'alice', 1, 6) = rand_keyed_int(42, 'alice', 1, 6);
+select '21_21', (select count(distinct rand_keyed_int(42, 'alice')) from generate_series(1, 100)) = 1;
+-- different keys and seeds give different values
+select '21_22', (select count(distinct rand_keyed_int(42, value)) from generate_series(1, 1000)) = 1000;
+select '21_23', (select count(distinct rand_keyed_int(value, 42)) from generate_series(1, 1000)) = 1000;
+-- the range: four groups of about 2500 out of 10000 (sd 43)
+select '21_24', (select count(*) from generate_series(1, 10000) where rand_keyed_int(2026, value, 1, 4) not between 1 and 4) = 0;
+select '21_25', (select group_concat(c, ' ') from (select count(*) as c from generate_series(1, 10000) group by rand_keyed_int(2026, value, 1, 4))) = '2545 2527 2395 2533';
+select '21_26', rand_keyed_int(42, 'alice', 5, 5) = 5;
+select '21_27', typeof(rand_keyed_int(42, 'alice')) = 'integer';
+-- the seed and bounds convert numeric text, the key doesn't
+select '21_28', rand_keyed_int('42', 'alice') = 6298787924611072324;
+select '21_29', rand_keyed_int(42, 'alice', '1', '6') = 3;
+-- nulls
+select '21_30', rand_keyed_int(null, 'alice') is null;
+select '21_31', rand_keyed_int(42, null) is null;
+select '21_32', rand_keyed_int(42, 'alice', null, 6) is null;
+select '21_33', rand_keyed_int(42, 'alice', 1, null) is null;
+-- bad data
+select '21_34', rand_keyed_int(42.5, 'alice') is null;
+select '21_35', rand_keyed_int('a', 'alice') is null;
+select '21_36', rand_keyed_int(x'2a', 'alice') is null;
+select '21_37', rand_keyed_int(42, 'alice', 6, 1) is null;
+select '21_38', rand_keyed_int(42, 'alice', 1, 6.5) is null;
+-- deterministic: works in indexes and generated columns
+create table users(id integer primary key, name text, grp integer as (rand_keyed_int(2026, id, 1, 4)));
+insert into users(id, name) select value, 'user' || value from generate_series(1, 100);
+create index users_bucket on users(rand_keyed_int(7, name, 1, 10));
+select '21_39', (select grp from users where id = 1) = 4;
+select '21_40', (select count(*) from users where grp = rand_keyed_int(2026, id, 1, 4)) = 100;
+select '21_41', (select count(*) from users where rand_keyed_int(7, name, 1, 10) = 3) = (select count(*) from users where +rand_keyed_int(7, name, 1, 10) = 3);
+drop table users;
+
+-- rand_keyed_float
+-- golden values: they must never change
+select '22_01', rand_keyed_float(42, 1) = 0.65628271463109344;
+select '22_02', rand_keyed_float(42, 1, 10, 20) = 16.562827146310934;
+select '22_03', rand_keyed_float(42, 'alice') = 0.30593811341172072;
+select '22_04', rand_keyed_float(42, 'alice', -1, 1) = -0.38812377317655855;
+-- a reproducible 10% sample
+select '22_05', (select count(*) || ' ' || sum(value) from generate_series(1, 10000) where rand_keyed_float(42, value) < 0.1) = '1004 4913159';
+select '22_06', typeof(rand_keyed_float(42, 'alice')) = 'real';
+select '22_07', (select count(*) from generate_series(1, 1000) where rand_keyed_float(42, value) < 0 or rand_keyed_float(42, value) >= 1) = 0;
+select '22_08', (select count(*) from generate_series(1, 1000) where rand_keyed_float(42, value, 10, 20) < 10 or rand_keyed_float(42, value, 10, 20) >= 20) = 0;
+select '22_09', (select avg(rand_keyed_float(42, value)) from generate_series(1, 10000)) between 0.485 and 0.515;
+-- the same seed and key give the same value
+select '22_10', rand_keyed_float(42, 'alice') = rand_keyed_float(42, 'alice');
+select '22_11', rand_keyed_float(42, 'alice', 5, 5) = 5.0;
+select '22_12', rand_keyed_float(42, 'alice', -1.7e308, 1.7e308) between -1.7e308 and 1.7e308;
+-- nulls
+select '22_13', rand_keyed_float(null, 'alice') is null;
+select '22_14', rand_keyed_float(42, null) is null;
+select '22_15', rand_keyed_float(42, 'alice', null, 1) is null;
+select '22_16', rand_keyed_float(42, 'alice', 0, null) is null;
+-- bad data
+select '22_17', rand_keyed_float(42.5, 'alice') is null;
+select '22_18', rand_keyed_float(42, 'alice', 1, 0) is null;
+select '22_19', rand_keyed_float(42, 'alice', 0, 1e999) is null;
+select '22_20', rand_keyed_float(42, 'alice', 'a', 1) is null;
+
 -- rand_secure_int
 select '31_01', typeof(rand_secure_int()) = 'integer';
 select '31_02', (select count(distinct rand_secure_int()) from generate_series(1, 1000)) = 1000;

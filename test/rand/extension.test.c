@@ -199,6 +199,30 @@ static void test_reinit(void) {
     printf("OK\n");
 }
 
+// test_keyed_utf16 checks that text keys give the same values in a UTF-16
+// database as in a UTF-8 one: they are hashed as UTF-8.
+static void test_keyed_utf16(void) {
+    printf("test_keyed_utf16...");
+    static const char* const encodings[] = {"UTF-8", "UTF-16le", "UTF-16be"};
+    for (size_t i = 0; i < LEN(encodings); i++) {
+        sqlite3* db = open_db();
+        char sql[64];
+        snprintf(sql, sizeof(sql), "pragma encoding = '%s'", encodings[i]);
+        exec(db, sql);
+        exec(db, "create table t(k text)");
+        exec(db, "insert into t values ('alice'), ('привет')");
+        snprintf(sql, sizeof(sql), "select encoding = '%s' from pragma_encoding", encodings[i]);
+        assert(query_int64(db, sql) == 1);
+        assert(query_int64(db, "select rand_keyed_int(42, k) from t where rowid = 1") ==
+               6298787924611072324LL);
+        assert(query_int64(db, "select rand_keyed_int(42, k) from t where rowid = 2") ==
+               6308779580875092306LL);
+        int rc = sqlite3_close(db);
+        assert(rc == SQLITE_OK);
+    }
+    printf("OK\n");
+}
+
 int main(void) {
     test_toobig();
     test_limit();
@@ -206,4 +230,5 @@ int main(void) {
     test_seed_directonly();
     test_connections();
     test_reinit();
+    test_keyed_utf16();
 }

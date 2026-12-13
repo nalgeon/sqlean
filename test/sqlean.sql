@@ -37,6 +37,7 @@ select '14_02', length(rand_secure_blob(16)) = 16;
 select '14_03', rand_seed(42) is null;
 select '14_04', rand_int() = -2627820202447361633;
 select '14_05', rand_float(1, 2) between 1 and 2;
+select '14_06', rand_keyed_int(42, 'alice', 1, 6) = 3;
 
 -- regexp
 select '6_01', regexp_replace('1 10 100', '\d+', '**') = '** ** **';

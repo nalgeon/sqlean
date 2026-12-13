@@ -204,6 +204,106 @@ static void fn_exp(sqlite3_context* context, int argc, sqlite3_value** argv) {
 
 #pragma endregion
 
+#pragma region Keyed
+
+// keyed_pcg decodes the seed and key arguments and returns the generator for
+// them in out. The key is any value but NULL (the caller checks). Returns
+// SQLITE_OK, SQLITE_MISMATCH if the seed is not an integer, or SQLITE_NOMEM.
+static int keyed_pcg(sqlite3_value* seed_arg, sqlite3_value* key, PCG* out) {
+    int64_t seed;
+    if (!arg_int64(seed_arg, &seed)) {
+        return SQLITE_MISMATCH;
+    }
+    uint64_t hash;
+    switch (sqlite3_value_type(key)) {
+        case SQLITE_INTEGER:
+            hash = rand_keyed_hash_int(seed, sqlite3_value_int64(key));
+            break;
+        case SQLITE_FLOAT:
+            hash = rand_keyed_hash_float(seed, sqlite3_value_double(key));
+            break;
+        case SQLITE_TEXT: {
+            // The text in UTF-8, whatever the database encoding.
+            const unsigned char* text = sqlite3_value_text(key);
+            if (text == NULL) {
+                // Out of memory converting from UTF-16 (empty text is not NULL).
+                return SQLITE_NOMEM;
+            }
+            size_t n = (size_t)sqlite3_value_bytes(key);
+            hash = rand_keyed_hash(seed, RAND_KEY_TEXT, text, n);
+            break;
+        }
+        default: {
+            assert(sqlite3_value_type(key) == SQLITE_BLOB);
+            const void* blob = sqlite3_value_blob(key);
+            size_t n = (size_t)sqlite3_value_bytes(key);
+            hash = rand_keyed_hash(seed, RAND_KEY_BLOB, blob, n);
+            break;
+        }
+    }
+    *out = rand_keyed_pcg(hash);
+    return SQLITE_OK;
+}
+
+// result_keyed_error sets the result for a failed keyed_pcg.
+static void result_keyed_error(sqlite3_context* context, int rc) {
+    if (rc == SQLITE_NOMEM) {
+        sqlite3_result_error_nomem(context);
+        return;
+    }
+    sqlite3_result_null(context);
+}
+
+// rand_keyed_int(seed, key [, lo, hi])
+static void fn_keyed_int(sqlite3_context* context, int argc, sqlite3_value** argv) {
+    assert(argc == 2 || argc == 4);
+    PCG pcg;
+    int64_t lo = INT64_MIN, hi = INT64_MAX;
+    if (has_null(argc, argv) || (argc == 4 && !arg_range(argv[2], argv[3], &lo, &hi))) {
+        sqlite3_result_null(context);
+        return;
+    }
+    int rc = keyed_pcg(argv[0], argv[1], &pcg);
+    if (rc != SQLITE_OK) {
+        result_keyed_error(context, rc);
+        return;
+    }
+    if (argc == 2) {
+        sqlite3_result_int64(context, uint64_to_int64(pcg_uint64(&pcg)));
+        return;
+    }
+    RandSource src = {pcg_next, &pcg};
+    int64_t n;
+    int err = rand_int64_range(src, lo, hi, &n);
+    assert(err == 0);  // PCG never fails
+    (void)err;
+    sqlite3_result_int64(context, n);
+}
+
+// rand_keyed_float(seed, key [, lo, hi])
+static void fn_keyed_float(sqlite3_context* context, int argc, sqlite3_value** argv) {
+    assert(argc == 2 || argc == 4);
+    PCG pcg;
+    double lo = 0, hi = 1;
+    if (has_null(argc, argv) ||
+        (argc == 4 && (!arg_double(argv[2], &lo) || !arg_double(argv[3], &hi) || lo > hi))) {
+        sqlite3_result_null(context);
+        return;
+    }
+    int rc = keyed_pcg(argv[0], argv[1], &pcg);
+    if (rc != SQLITE_OK) {
+        result_keyed_error(context, rc);
+        return;
+    }
+    double f = pcg_float64(&pcg);
+    if (argc == 4) {
+        f = rand_float64_scale(f, lo, hi);
+    }
+    sqlite3_result_double(context, f);
+}
+
+#pragma endregion
+
 #pragma region Secure
 
 // rand_secure_int([lo, hi])
@@ -264,6 +364,9 @@ static void fn_secure_blob(sqlite3_context* context, int argc, sqlite3_value** a
 // Random functions depend on more than their arguments, so they are not deterministic.
 #define FLAGS_ND (SQLITE_UTF8 | SQLITE_INNOCUOUS)
 
+// Keyed functions depend only on their arguments.
+#define FLAGS_D (SQLITE_UTF8 | SQLITE_INNOCUOUS | SQLITE_DETERMINISTIC)
+
 // rand_seed changes the state of the connection, so it is not innocuous:
 // a view or a trigger must not be able to reseed behind the user's back.
 #define FLAGS_SEED (SQLITE_UTF8 | SQLITE_DIRECTONLY)
@@ -290,6 +393,11 @@ static const Function functions[] = {
     {"rand_norm", 2, FLAGS_ND, true, fn_norm},
     {"rand_exp", 0, FLAGS_ND, true, fn_exp},
     {"rand_exp", 1, FLAGS_ND, true, fn_exp},
+    // keyed
+    {"rand_keyed_int", 2, FLAGS_D, false, fn_keyed_int},
+    {"rand_keyed_int", 4, FLAGS_D, false, fn_keyed_int},
+    {"rand_keyed_float", 2, FLAGS_D, false, fn_keyed_float},
+    {"rand_keyed_float", 4, FLAGS_D, false, fn_keyed_float},
     // secure
     {"rand_secure_int", 0, FLAGS_ND, false, fn_secure_int},
     {"rand_secure_int", 2, FLAGS_ND, false, fn_secure_int},
