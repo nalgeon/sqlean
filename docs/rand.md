@@ -236,6 +236,8 @@ rand_secure_blob(n)
 
 Returns a blob of `n` cryptographically secure random bytes. If `n` is `0`, returns an empty blob. A blob longer than SQLite's maximum length is an error.
 
+There is no separate function for random text. To get a text token, such as a session ID or an API key, encode a random blob, for example with `hex`:
+
 ```sql
 -- a 128-bit token
 select hex(rand_secure_blob(16));
