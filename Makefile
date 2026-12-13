@@ -123,6 +123,11 @@ FLAGS_sqlean := -include src/regexp/constants.h
 LIBS_math := -lm
 LIBS_stats := -lm
 LIBS_sqlean := -lm
+# BCryptGenRandom, for the secure random numbers.
+ifeq ($(TARGET),windows)
+LIBS_rand := -lbcrypt
+LIBS_sqlean += -lbcrypt
+endif
 
 # The C files of a module directory, and all of its files.
 module_c = $(wildcard src/$(1)/*.c src/$(1)/*/*.c)
@@ -157,7 +162,7 @@ SUITES := $(patsubst test/%.sql,%,$(wildcard test/*.sql))
 CTESTS := $(patsubst test/%.test.c,%,$(wildcard test/*/*.test.c))
 
 # A C test compiles with the sources of its package, except extension.c,
-# unless CTEST_SRC_<package> says otherwise. define, fileio, math, stats, text and vsv
+# unless CTEST_SRC_<package> says otherwise. define, fileio, math, rand, stats, text and vsv
 # run the extension in a real connection, so they link SQLite.
 CTEST_SRC_define := $(wildcard src/define/*.c) dist/ctest-sqlite3.o
 CTEST_FLAGS_define := -DSQLITE_CORE
@@ -165,6 +170,8 @@ CTEST_SRC_fileio := $(wildcard src/fileio/*.c) dist/ctest-sqlite3.o
 CTEST_FLAGS_fileio := -DSQLITE_CORE
 CTEST_SRC_math := $(wildcard src/math/*.c) dist/ctest-sqlite3.o
 CTEST_FLAGS_math := -DSQLITE_CORE
+CTEST_SRC_rand := $(wildcard src/rand/*.c) dist/ctest-sqlite3.o
+CTEST_FLAGS_rand := -DSQLITE_CORE
 CTEST_SRC_stats := $(wildcard src/stats/*.c) dist/ctest-sqlite3.o
 CTEST_FLAGS_stats := -DSQLITE_CORE
 CTEST_SRC_text := $(wildcard src/text/*.c) dist/ctest-sqlite3.o
@@ -232,7 +239,7 @@ ctest/%: | $(DIR)
 	@$(CC) $(CTEST_FLAGS) $(CTEST_FLAGS_$(*D)) test/$*.test.c $(call ctest_src,$(*D)) -o $(DIR)/ctest-$(*D)-$(*F) -lm
 	@$(RUN_ENV) ./$(DIR)/ctest-$(*D)-$(*F); rc=$$?; rm -rf $(DIR)/ctest-$(*D)-$(*F) $(DIR)/ctest-$(*D)-$(*F).dSYM; exit $$rc
 
-$(addprefix ctest/,$(filter define/% fileio/% math/% stats/% text/% vsv/%,$(CTESTS))): dist/ctest-sqlite3.o
+$(addprefix ctest/,$(filter define/% fileio/% math/% rand/% stats/% text/% vsv/%,$(CTESTS))): dist/ctest-sqlite3.o
 
 # SQLite for the C tests that link it. Built without warnings and sanitizers,
 # since it's third-party code, and without threads and extension loading,

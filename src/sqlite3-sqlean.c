@@ -13,6 +13,7 @@ SQLITE_EXTENSION_INIT1
 #include "fuzzy/extension.h"
 #include "ipaddr/extension.h"
 #include "math/extension.h"
+#include "rand/extension.h"
 #include "regexp/extension.h"
 #include "stats/extension.h"
 #include "text/extension.h"
@@ -40,6 +41,7 @@ __declspec(dllexport)
     fuzzy_init(db);
     ipaddr_init(db);
     math_init(db);
+    rand_init(db);
     regexp_init(db);
     stats_init(db);
     text_init(db);

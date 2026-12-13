@@ -31,6 +31,10 @@ select '5_01', trunc(3.9) = 3;
 select '5_02', sqrt(100) = 10;
 select '5_03', round(degrees(pi())) = 180;
 
+-- rand
+select '14_01', rand_secure_int(1, 6) between 1 and 6;
+select '14_02', length(rand_secure_blob(16)) = 16;
+
 -- regexp
 select '6_01', regexp_replace('1 10 100', '\d+', '**') = '** ** **';
 select '6_02', regexp_substr('abcdef', 'b(.)d') = 'bcd';
