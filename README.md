@@ -23,6 +23,7 @@ The functions are organized into the domain modules with clear API. Think of the
 - [fuzzy](docs/fuzzy.md): fuzzy string matching and phonetics
 - [ipaddr](docs/ipaddr.md): IP address manipulation
 - [math](docs/math.md): math functions
+- [rand](docs/rand.md): random numbers and data
 - [regexp](docs/regexp.md): regular expressions
 - [stats](docs/stats.md): math statistics
 - [text](docs/text.md): string functions and Unicode
