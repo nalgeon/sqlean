@@ -19,7 +19,7 @@ The extension has three kinds of random numbers. Pick one based on what you need
 | [Keyed](#keyed-random-numbers)                  | `rand_keyed_*`   | always                   | no     |
 | [Secure](#secure-random-numbers)                | `rand_secure_*`  | never                    | yes    |
 
-**Pseudo-random** functions draw from a PCG generator (PCG-DXSM, 128 bits of state). Each database connection has its own generator. It is seeded from SQLite's `randomness()` the first time it is used, so a new connection gets a new sequence. To start a known sequence, call [rand_seed](#rand_seed) instead. The generator is fast and its numbers are statistically good, but it is predictable: don't use it for passwords, tokens or keys.
+**Pseudo-random** functions draw from a PCG generator (PCG-DXSM, 128 bits of state). Each database connection has its own generator. It is seeded from SQLite's `randomness()` when the extension is loaded, so a new connection gets a new sequence. To start a known sequence, call [rand_seed](#rand_seed) instead. The generator is fast and its numbers are statistically good, but it is predictable: don't use it for passwords, tokens or keys.
 
 A seed makes the sequence repeatable, but it doesn't guarantee the same query results. SQL doesn't define the order in which rows are processed, so the same seed can give each row a different value after adding an index or changing the query, or after the query planner simply changes its mind. If you need each row to always get the same value, use keyed functions instead.
 
@@ -37,7 +37,7 @@ Float ranges include the lower end and exclude the upper one: `rand_float()` ret
 
 ### NULL and invalid input
 
-If any argument is `NULL`, the result is `NULL`. Functions that don't take any arguments never return `NULL`.
+If any argument is `NULL`, the result is `NULL` (except for `rand_seed`, see below). Functions that don't take any arguments never return `NULL`.
 
 Like SQLite's own functions, the extension returns `NULL` for invalid data instead of raising an error, so one bad row doesn't abort the whole query:
 
@@ -46,7 +46,7 @@ Like SQLite's own functions, the extension returns `NULL` for invalid data inste
 - An empty range: `rand_int(6, 1)` and `rand_float(1, 0)` are `NULL`.
 - An out-of-range distribution parameter: a negative standard deviation for `rand_norm`, a non-positive rate for `rand_exp`, a negative length for `rand_secure_blob`.
 
-A seed that is not an integer is an error (`rand_seed: seed must be an integer`), because silently not seeding the generator would make the results look reproducible when they aren't. Failing to read from the operating system's generator is also an error.
+A seed that is not an integer, including `NULL` and a float such as `42.0`, is an error (`rand_seed: seed must be an integer`), because silently not seeding the generator would make the results look reproducible when they aren't. Failing to read from the operating system's generator is also an error.
 
 ## Pseudo-random numbers
 
@@ -66,7 +66,7 @@ Reseeds the connection's generator, so the pseudo-random functions start a new s
 
 `seed1` and `seed2` are 64-bit integers, and together make up the 128-bit seed. A missing `seed2` is `0`. Without arguments, reseeds from SQLite's `randomness()`, as a new connection does.
 
-The seed only affects the connection that calls `rand_seed`.
+The seed only affects the connection that calls `rand_seed`. Since it changes the state of the connection, `rand_seed` can only be called directly in a query, not from a view, a trigger, a generated column or similar schema objects.
 
 ```sql
 select rand_seed(42);
@@ -231,7 +231,9 @@ select hex(rand_secure_blob(16));
 
 ## Acknowledgements
 
-The PCG generator, bounded integers and the normal and exponential distributions are ported from Go's [math/rand/v2](https://pkg.go.dev/math/rand/v2) package. After `rand_seed(s1, s2)`, the sequence is the same as Go's `rand.New(rand.NewPCG(s1, s2))`.
+The PCG generator, bounded integers and the normal and exponential distributions are ported from Go's [math/rand/v2](https://pkg.go.dev/math/rand/v2) package.
+
+After `rand_seed(s1, s2)`, `rand_int`, and `rand_float` give the same values as Go's `rand.New(rand.NewPCG(s1, s2))` (with `Uint64`, `Int64N` and `Float64`). `rand_norm` and `rand_exp` use the same algorithm as Go's `NormFloat64` and `ExpFloat64`, but rarely, their values can differ in the last digits, because the C math library and Go's round some results differently. The same goes for different platforms.
 
 ## Installation and usage
 

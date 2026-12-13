@@ -122,10 +122,11 @@ FLAGS_regexp := -include src/regexp/constants.h
 FLAGS_sqlean := -include src/regexp/constants.h
 LIBS_math := -lm
 LIBS_stats := -lm
+LIBS_rand := -lm
 LIBS_sqlean := -lm
 # BCryptGenRandom, for the secure random numbers.
 ifeq ($(TARGET),windows)
-LIBS_rand := -lbcrypt
+LIBS_rand += -lbcrypt
 LIBS_sqlean += -lbcrypt
 endif
 

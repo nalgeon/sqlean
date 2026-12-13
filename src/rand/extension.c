@@ -5,6 +5,7 @@
 
 #include <assert.h>
 #include <errno.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -12,6 +13,7 @@
 #include "sqlite3ext.h"
 SQLITE_EXTENSION_INIT3
 
+#include "rand/common.h"
 #include "rand/rand.h"
 
 // secure is the operating system's cryptographically secure generator.
@@ -39,6 +41,21 @@ static bool arg_int64(sqlite3_value* value, int64_t* out) {
     return true;
 }
 
+// arg_double decodes a finite numeric argument into out, converting numeric
+// text. Returns false if the value is not a number, or is infinite or NaN.
+static bool arg_double(sqlite3_value* value, double* out) {
+    int type = sqlite3_value_numeric_type(value);
+    if (type != SQLITE_INTEGER && type != SQLITE_FLOAT) {
+        return false;
+    }
+    double d = sqlite3_value_double(value);
+    if (!isfinite(d)) {
+        return false;
+    }
+    *out = d;
+    return true;
+}
+
 // arg_range decodes the lo and hi integer arguments into out_lo and out_hi.
 // Returns false if either is not an integer or the range is empty (lo > hi).
 static bool arg_range(sqlite3_value* lo, sqlite3_value* hi, int64_t* out_lo, int64_t* out_hi) {
@@ -59,6 +76,130 @@ static void result_os_error(sqlite3_context* context, int err) {
     }
     sqlite3_result_error(context, msg, -1);
     sqlite3_free(msg);
+}
+
+#pragma endregion
+
+#pragma region Pseudo-random
+
+// State is the pseudo-random generator of a connection, shared by all
+// the pseudo-random functions as their user data. It is reference-counted:
+// SQLite calls release when it drops a function, and the last call frees it.
+typedef struct {
+    PCG pcg;
+    int refs;
+} State;
+
+// state_seed seeds the generator of state from SQLite's randomness.
+static void state_seed(State* state) {
+    uint64_t seed[2];
+    sqlite3_randomness(sizeof(seed), seed);
+    state->pcg = pcg_new(seed[0], seed[1]);
+}
+
+// state_release drops a reference to state, and frees it with the last one.
+static void state_release(void* p) {
+    State* state = p;
+    state->refs--;
+    if (state->refs == 0) {
+        sqlite3_free(state);
+    }
+}
+
+// rand_seed([seed1 [, seed2]])
+static void fn_seed(sqlite3_context* context, int argc, sqlite3_value** argv) {
+    assert(argc >= 0 && argc <= 2);
+    State* state = sqlite3_user_data(context);
+    if (argc == 0) {
+        state_seed(state);
+        sqlite3_result_null(context);
+        return;
+    }
+    int64_t seeds[2] = {0, 0};
+    for (int i = 0; i < argc; i++) {
+        if (!arg_int64(argv[i], &seeds[i])) {
+            sqlite3_result_error(context, "rand_seed: seed must be an integer", -1);
+            return;
+        }
+    }
+    state->pcg = pcg_new((uint64_t)seeds[0], (uint64_t)seeds[1]);
+    sqlite3_result_null(context);
+}
+
+// rand_int([lo, hi])
+static void fn_int(sqlite3_context* context, int argc, sqlite3_value** argv) {
+    assert(argc == 0 || argc == 2);
+    State* state = sqlite3_user_data(context);
+    if (argc == 0) {
+        sqlite3_result_int64(context, uint64_to_int64(pcg_uint64(&state->pcg)));
+        return;
+    }
+    int64_t lo, hi;
+    if (has_null(argc, argv) || !arg_range(argv[0], argv[1], &lo, &hi)) {
+        sqlite3_result_null(context);
+        return;
+    }
+    RandSource src = {pcg_next, &state->pcg};
+    int64_t n;
+    int err = rand_int64_range(src, lo, hi, &n);
+    assert(err == 0);  // PCG never fails
+    (void)err;
+    sqlite3_result_int64(context, n);
+}
+
+// rand_float([lo, hi])
+static void fn_float(sqlite3_context* context, int argc, sqlite3_value** argv) {
+    assert(argc == 0 || argc == 2);
+    State* state = sqlite3_user_data(context);
+    double lo = 0, hi = 1;
+    if (argc == 2 && (has_null(argc, argv) || !arg_double(argv[0], &lo) ||
+                      !arg_double(argv[1], &hi) || lo > hi)) {
+        sqlite3_result_null(context);
+        return;
+    }
+    double f = pcg_float64(&state->pcg);
+    if (argc == 2) {
+        f = rand_float64_scale(f, lo, hi);
+    }
+    sqlite3_result_double(context, f);
+}
+
+// rand_norm([mean, std])
+static void fn_norm(sqlite3_context* context, int argc, sqlite3_value** argv) {
+    assert(argc == 0 || argc == 2);
+    State* state = sqlite3_user_data(context);
+    double mean = 0, std = 1;
+    if (argc == 2 && (has_null(argc, argv) || !arg_double(argv[0], &mean) ||
+                      !arg_double(argv[1], &std) || std < 0)) {
+        sqlite3_result_null(context);
+        return;
+    }
+    double z = pcg_norm_float64(&state->pcg);
+    double x = argc == 2 ? mul_add(z, std, mean) : z;
+    if (!isfinite(x)) {
+        // A huge std or mean can overflow.
+        sqlite3_result_null(context);
+        return;
+    }
+    sqlite3_result_double(context, x);
+}
+
+// rand_exp([rate])
+static void fn_exp(sqlite3_context* context, int argc, sqlite3_value** argv) {
+    assert(argc == 0 || argc == 1);
+    State* state = sqlite3_user_data(context);
+    double rate = 1;
+    if (argc == 1 && (has_null(argc, argv) || !arg_double(argv[0], &rate) || rate <= 0)) {
+        sqlite3_result_null(context);
+        return;
+    }
+    double x = pcg_exp_float64(&state->pcg) / rate;
+    if (!isfinite(x)) {
+        // A tiny rate can overflow, and so can the tail, very rarely.
+        sqlite3_result_null(context);
+        return;
+    }
+    sqlite3_result_double(context, x);
 }
 
 #pragma endregion
@@ -123,30 +264,64 @@ static void fn_secure_blob(sqlite3_context* context, int argc, sqlite3_value** a
 // Random functions depend on more than their arguments, so they are not deterministic.
 #define FLAGS_ND (SQLITE_UTF8 | SQLITE_INNOCUOUS)
 
+// rand_seed changes the state of the connection, so it is not innocuous:
+// a view or a trigger must not be able to reseed behind the user's back.
+#define FLAGS_SEED (SQLITE_UTF8 | SQLITE_DIRECTONLY)
+
 // Function describes an SQL function to register.
 typedef struct {
     const char* name;
     int nargs;
     int flags;
-    void* user_data;
+    bool pseudo;  // uses the connection's pseudo-random generator
     void (*fn)(sqlite3_context* context, int argc, sqlite3_value** argv);
 } Function;
 
 static const Function functions[] = {
+    // pseudo-random
+    {"rand_seed", 0, FLAGS_SEED, true, fn_seed},
+    {"rand_seed", 1, FLAGS_SEED, true, fn_seed},
+    {"rand_seed", 2, FLAGS_SEED, true, fn_seed},
+    {"rand_int", 0, FLAGS_ND, true, fn_int},
+    {"rand_int", 2, FLAGS_ND, true, fn_int},
+    {"rand_float", 0, FLAGS_ND, true, fn_float},
+    {"rand_float", 2, FLAGS_ND, true, fn_float},
+    {"rand_norm", 0, FLAGS_ND, true, fn_norm},
+    {"rand_norm", 2, FLAGS_ND, true, fn_norm},
+    {"rand_exp", 0, FLAGS_ND, true, fn_exp},
+    {"rand_exp", 1, FLAGS_ND, true, fn_exp},
     // secure
-    {"rand_secure_int", 0, FLAGS_ND, 0, fn_secure_int},
-    {"rand_secure_int", 2, FLAGS_ND, 0, fn_secure_int},
-    {"rand_secure_blob", 1, FLAGS_ND, 0, fn_secure_blob},
+    {"rand_secure_int", 0, FLAGS_ND, false, fn_secure_int},
+    {"rand_secure_int", 2, FLAGS_ND, false, fn_secure_int},
+    {"rand_secure_blob", 1, FLAGS_ND, false, fn_secure_blob},
 };
 
 int rand_init(sqlite3* db) {
+    // The connection's generator, seeded from SQLite's randomness.
+    // init holds a reference until the end, so that a failed registration
+    // (which releases its own reference) does not free it midway.
+    State* state = sqlite3_malloc(sizeof(State));
+    if (state == NULL) {
+        return SQLITE_NOMEM;
+    }
+    state->refs = 1;
+    state_seed(state);
+
+    int rc = SQLITE_OK;
     for (size_t i = 0; i < sizeof(functions) / sizeof(functions[0]); i++) {
         const Function* f = &functions[i];
-        int rc =
-            sqlite3_create_function(db, f->name, f->nargs, f->flags, f->user_data, f->fn, 0, 0);
+        if (f->pseudo) {
+            // SQLite calls state_release even if the registration fails.
+            state->refs++;
+            rc = sqlite3_create_function_v2(db, f->name, f->nargs, f->flags, state, f->fn, 0, 0,
+                                            state_release);
+        } else {
+            rc = sqlite3_create_function(db, f->name, f->nargs, f->flags, 0, f->fn, 0, 0);
+        }
         if (rc != SQLITE_OK) {
-            return rc;
+            break;
         }
     }
-    return SQLITE_OK;
+    state_release(state);
+    return rc;
 }

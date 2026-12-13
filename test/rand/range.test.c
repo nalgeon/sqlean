@@ -3,11 +3,13 @@
 
 // Range tests.
 
-// The golden values come from Go's math/rand/v2 (Rand.Uint64N and Rand.Int64N)
+// The golden integer values come from Go's math/rand/v2 (Rand.Uint64N and Rand.Int64N)
 // with a Source that returns the same values as the scripted source below.
 
 #include <assert.h>
 #include <errno.h>
+#include <float.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 
@@ -210,6 +212,43 @@ static void test_int64_range_uniform(void) {
     printf("OK\n");
 }
 
+typedef struct {
+    double f;
+    double lo;
+    double hi;
+    double want;
+} ScaleTest;
+
+// test_float64_scale checks scaling a value from [0, 1) to [lo, hi).
+static void test_float64_scale(void) {
+    printf("test_float64_scale...");
+    const double below_one = 1 - 0x1p-53;  // the largest value of pcg_float64
+    const ScaleTest tests[] = {
+        {0, 10, 20, 10},
+        {0.5, 10, 20, 15},
+        {0.25, -1, 1, -0.5},
+        {0.5, 5, 5, 5},                    // lo = hi gives lo
+        {below_one, 5, 5, 5},              // lo = hi gives lo
+        {below_one, 0, 1, below_one},      // exact
+        {below_one, 1, 2, 2 - 0x1p-52},    // rounds to hi, then below it
+        {0, -DBL_MAX, DBL_MAX, -DBL_MAX},  // the span overflows
+        {0.5, -DBL_MAX, DBL_MAX, 0},       // the span overflows
+    };
+    for (size_t i = 0; i < LEN(tests); i++) {
+        const ScaleTest* t = &tests[i];
+        double got = rand_float64_scale(t->f, t->lo, t->hi);
+        if (got != t->want) {
+            printf("#%zu: got %a, want %a\n", i, got, t->want);
+        }
+        assert(got == t->want);
+    }
+    // The largest value stays below hi, even when the span overflows.
+    assert(rand_float64_scale(below_one, -DBL_MAX, DBL_MAX) < DBL_MAX);
+    assert(rand_float64_scale(below_one, DBL_MAX / 2, DBL_MAX) < DBL_MAX);
+    assert(rand_float64_scale(below_one, -1, -0.0) < 0);
+    printf("OK\n");
+}
+
 #pragma endregion
 
 int main(void) {
@@ -218,4 +257,5 @@ int main(void) {
     test_int64_range();
     test_int64_range_error();
     test_int64_range_uniform();
+    test_float64_scale();
 }

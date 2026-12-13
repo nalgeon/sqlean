@@ -38,6 +38,45 @@ int rand_secure_next(void* state, uint64_t* out);
 
 #pragma endregion
 
+#pragma region PCG
+
+// PCG is a PCG-DXSM pseudo-random generator with 128 bits of state,
+// the same as Go's rand.PCG. It is fast and statistically good, but
+// predictable, so it is not for secrets. The zero PCG is pcg_new(0, 0).
+typedef struct {
+    uint64_t hi;
+    uint64_t lo;
+} PCG;
+
+// pcg_new returns a generator seeded with seed1 and seed2, as Go's
+// rand.NewPCG(seed1, seed2) is.
+PCG pcg_new(uint64_t seed1, uint64_t seed2);
+
+// pcg_uint64 returns the next value of p, as Go's PCG.Uint64 does.
+uint64_t pcg_uint64(PCG* p);
+
+// pcg_next stores the next value of the PCG that state points to in *out.
+// Returns 0: it never fails, but has the RandSource signature.
+int pcg_next(void* state, uint64_t* out);
+
+// pcg_float64 returns a value from [0, 1) with 53 random bits, as Go's
+// Rand.Float64 does.
+double pcg_float64(PCG* p);
+
+#pragma endregion
+
+#pragma region Distributions
+
+// pcg_norm_float64 returns a value from the standard normal distribution
+// (mean 0, standard deviation 1), as Go's Rand.NormFloat64 does.
+double pcg_norm_float64(PCG* p);
+
+// pcg_exp_float64 returns a value from the exponential distribution with rate
+// 1 (mean 1), in [0, +inf], as Go's Rand.ExpFloat64 does.
+double pcg_exp_float64(PCG* p);
+
+#pragma endregion
+
 #pragma region Ranges
 
 // rand_uint64n stores a value from [0, n) in *out, drawn from src without
@@ -48,6 +87,10 @@ int rand_uint64n(RandSource src, uint64_t n, uint64_t* out);
 // drawn from src without modulo bias. Returns 0, EINVAL if lo > hi,
 // or the error from src.
 int rand_int64_range(RandSource src, int64_t lo, int64_t hi, int64_t* out);
+
+// rand_float64_scale returns f from [0, 1) scaled to [lo, hi), or lo if
+// lo = hi. lo and hi must be finite, with lo <= hi.
+double rand_float64_scale(double f, double lo, double hi);
 
 #pragma endregion
 

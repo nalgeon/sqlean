@@ -1,37 +1,17 @@
 // Copyright (c) 2026 Anton Zhiyanov, MIT License
 // https://github.com/nalgeon/sqlean
 
-// Based on Go's math/rand/v2 and math/bits packages, BSD 3-Clause License
+// Based on Go's math/rand/v2 package, BSD 3-Clause License
 // https://github.com/golang/go
 
 // Random values from a range.
 
 #include <errno.h>
+#include <math.h>
 #include <stdint.h>
 
 #include "rand/common.h"
 #include "rand/rand.h"
-
-#pragma region Private
-
-// mul64 stores the 128-bit product of x and y in hi and lo, as Go's bits.Mul64
-// does. Portable: MSVC has no 128-bit integers.
-static void mul64(uint64_t x, uint64_t y, uint64_t* hi, uint64_t* lo) {
-    const uint64_t mask32 = ((uint64_t)1 << 32) - 1;
-    uint64_t x0 = x & mask32;
-    uint64_t x1 = x >> 32;
-    uint64_t y0 = y & mask32;
-    uint64_t y1 = y >> 32;
-    uint64_t w0 = x0 * y0;
-    uint64_t t = x1 * y0 + (w0 >> 32);
-    uint64_t w1 = t & mask32;
-    uint64_t w2 = t >> 32;
-    w1 += x0 * y1;
-    *hi = x1 * y1 + w2 + (w1 >> 32);
-    *lo = x * y;
-}
-
-#pragma endregion
 
 #pragma region Ranges
 
@@ -98,6 +78,26 @@ int rand_int64_range(RandSource src, int64_t lo, int64_t hi, int64_t* out) {
     }
     *out = uint64_to_int64((uint64_t)lo + r);
     return 0;
+}
+
+// rand_float64_scale returns f from [0, 1) scaled to [lo, hi), or lo if
+// lo = hi. lo and hi must be finite, with lo <= hi.
+//
+// The result is lo + (hi - lo) * f, never fused (see mul_add). When hi - lo
+// overflows to infinity (lo and hi of opposite signs near the limits), it's
+// lo * (1 - f) + hi * f instead, where both terms are finite. Rounding can
+// give hi for f close to 1, which is then replaced with the largest value
+// below hi. That makes this one value slightly more likely, which is negligible.
+double rand_float64_scale(double f, double lo, double hi) {
+    if (lo == hi) {
+        return lo;
+    }
+    double span = hi - lo;
+    double r = isfinite(span) ? mul_add(span, f, lo) : mul_add(hi, f, lo * (1 - f));
+    if (r >= hi) {
+        r = nextafter(hi, lo);
+    }
+    return r;
 }
 
 #pragma endregion
