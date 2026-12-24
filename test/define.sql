@@ -151,6 +151,24 @@ select '16_05', group_concat(value) = '1,2,3,2,3' from series where lo in (1, 2)
 -- the same named parameter used twice
 create virtual table twice using define((select :x as a, :x as b));
 select '16_06', (a, b) = (5, 5) from twice(5);
+-- hidden columns reflect their own parameter even when constraints are non-contiguous
+select '16_07', ("1", "2", "3") is ('x', null, 'z') from abc where "1" = 'x' and "3" = 'z';
+select '16_08', ("1", "2", "3") is (null, null, 'z') from abc where "3" = 'z';
+-- duplicate equality constraints on the same parameter
+select '16_09', (a, b) = (5, 5) from twice where x = 5 and x = 5;
+select '16_10', count(*) = 0 from twice where x = 5 and x = 6;
+select '16_11', (a, b) = (5, 5) from twice(5) where x = 5;
+select '16_12', count(*) = 0 from twice(5) where x = 6;
+select '16_13', (a, b) = (5, 5) from twice where x = 5 and x = 5 and x = 5;
+select '16_14', count(*) = 0 from series(1, 3) where lo = 2;
+select '16_15', group_concat(value) = '2,3' from series where lo in (1, 2) and lo = 2 and hi = 3;
+select '16_16', (a, b, c) is (null, null, 'z') from abc where "3" = 'z' and "3" = 'z';
+select '16_17', count(*) = 0 from abc where "3" = 'z' and "3" = 'w';
+select '16_18', (a, b, c) is ('x', null, 'z') from abc where "3" = 'z' and "1" = 'x' and "3" = 'z';
+select '16_19', count(*) = 0 from twice(null) where x = 1;
+select '16_20', count(*) = 0 from twice(1) where x = null;
+select '16_21', count(*) = 0 from twice(null) where x = null;
+select '16_22', (a, b) = ('ab', 'ab') from twice where x = 'a' || 'b' and x = 'ab';
 
 -- joins
 create table strs(id integer primary key, value text);

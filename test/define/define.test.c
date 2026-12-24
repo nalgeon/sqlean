@@ -757,6 +757,7 @@ static const char* nomem_cases[] = {
     "select undefine('half')",
     "create virtual table third using define((select :x / 3 as value))",
     "select sum(value) from data, half(data.x)",
+    "select value from half where x = 10 and x = 10",
     "select eval('select 1, 2; select 3')",
 };
 
@@ -807,6 +808,44 @@ static void test_nomem(void) {
 
 #pragma endregion
 
+#pragma region Table constraints
+
+static void test_table_constraints(void) {
+    printf("test_table_constraints...");
+    sqlite3* db = open_db(":memory:");
+    exec_ok(db, "create virtual table t using define((select :x as value))");
+
+    // duplicate equality constraints with bound parameters
+    sqlite3_stmt* stmt;
+    assert(sqlite3_prepare_v2(db, "select value from t where x = ?1 and x = ?2", -1, &stmt, NULL) ==
+           SQLITE_OK);
+    sqlite3_bind_int(stmt, 1, 42);
+    sqlite3_bind_int(stmt, 2, 42);
+    assert(sqlite3_step(stmt) == SQLITE_ROW);
+    assert(sqlite3_column_int(stmt, 0) == 42);
+    assert(sqlite3_step(stmt) == SQLITE_DONE);
+
+    sqlite3_reset(stmt);
+    sqlite3_bind_int(stmt, 1, 42);
+    sqlite3_bind_int(stmt, 2, 99);
+    assert(sqlite3_step(stmt) == SQLITE_DONE);
+    sqlite3_finalize(stmt);
+
+    // >64 parameters: duplicate detection falls back past the 64-bit mask
+    exec_ok(db, "create virtual table wide using define((select ?1 as a, ?70 as b))");
+    assert(query_int(db, "select b from wide where \"70\" = 7 and \"70\" = 7") == 7);
+    assert(query_int(db, "select count(*) from wide where \"70\" = 7 and \"70\" = 8") == 0);
+    assert(query_int(db,
+                     "select a + b from wide where \"1\" = 10 and \"70\" = 20 and \"70\" = 20 and "
+                     "\"1\" = 10") == 30);
+    assert(query_int(db, "select \"70\" from wide where \"70\" = 7") == 7);
+
+    close_db(db);
+    printf("OK\n");
+}
+
+#pragma endregion
+
 int main(void) {
     // Init
     test_init();
@@ -829,6 +868,9 @@ int main(void) {
     // Cache
     test_cache();
     test_cache_connections();
+
+    // Table constraints
+    test_table_constraints();
 
     // Out of memory
     test_nomem();

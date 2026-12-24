@@ -33,7 +33,6 @@ struct define_cursor {
     sqlite3_vtab_cursor base;
     sqlite3_stmt* stmt;
     int rowid;
-    int param_argc;
     sqlite3_value** param_argv;
 };
 
@@ -230,6 +229,7 @@ static int define_vtab_open(sqlite3_vtab* pVTab, sqlite3_vtab_cursor** ppCursor)
             sqlite3_free(cur);
             return SQLITE_NOMEM;
         }
+        memset(cur->param_argv, 0, sizeof(*cur->param_argv) * vtab->num_inputs);
     }
 
     // the body may no longer compile, e.g. if a table it uses was dropped
@@ -278,12 +278,15 @@ static int define_vtab_eof(sqlite3_vtab_cursor* cur) {
 // define_vtab_column returns a result column of the body, or the value
 // of a parameter for a hidden column.
 static int define_vtab_column(sqlite3_vtab_cursor* cur, sqlite3_context* ctx, int i) {
+    struct define_vtab* vtab = (struct define_vtab*)cur->pVtab;
     struct define_cursor* stmtcur = (struct define_cursor*)cur;
-    int num_outputs = ((struct define_vtab*)cur->pVtab)->num_outputs;
-    if (i < num_outputs)
+    if (i < vtab->num_outputs) {
         sqlite3_result_value(ctx, sqlite3_column_value(stmtcur->stmt, i));
-    else if (i - num_outputs < stmtcur->param_argc)
-        sqlite3_result_value(ctx, stmtcur->param_argv[i - num_outputs]);
+    } else if (i - vtab->num_outputs < vtab->num_inputs) {
+        sqlite3_value* val = stmtcur->param_argv[i - vtab->num_outputs];
+        if (val)
+            sqlite3_result_value(ctx, val);
+    }
     return SQLITE_OK;
 }
 
@@ -318,28 +321,48 @@ static int define_vtab_filter(sqlite3_vtab_cursor* cur,
                               const char* idxStr,
                               int argc,
                               sqlite3_value** argv) {
+    struct define_vtab* vtab = (struct define_vtab*)cur->pVtab;
     struct define_cursor* stmtcur = (struct define_cursor*)cur;
     stmtcur->rowid = 1;
     sqlite3_stmt* stmt = stmtcur->stmt;
     sqlite3_reset(stmt);
     sqlite3_clear_bindings(stmt);
+    if (vtab->num_inputs > 0)
+        memset(stmtcur->param_argv, 0, sizeof(*stmtcur->param_argv) * vtab->num_inputs);
+
+    if (argc > vtab->num_inputs)
+        return SQLITE_INTERNAL;
 
     int ret;
     for (int i = 0; i < argc; i++) {
         int param_idx = idxStr ? decode_param_idx(i, idxStr) : i + 1;
+        if (param_idx < 1 || param_idx > vtab->num_inputs)
+            return SQLITE_INTERNAL;
         if ((ret = sqlite3_bind_value(stmt, param_idx, argv[i])) != SQLITE_OK)
             return vtab_error(cur->pVtab, ret);
+        // shallow copy args as these are explicitly retained in sqlite3WhereCodeOneLoopStart
+        stmtcur->param_argv[param_idx - 1] = argv[i];
     }
     ret = sqlite3_step(stmt);
     if (!(ret == SQLITE_ROW || ret == SQLITE_DONE))
         return vtab_error(cur->pVtab, ret);
 
-    assert(((struct define_vtab*)cur->pVtab)->num_inputs >= argc);
-    if ((stmtcur->param_argc = argc))  // shallow copy args as these are explicitly retained in
-                                       // sqlite3WhereCodeOneLoopStart
-        memcpy(stmtcur->param_argv, argv, sizeof(*stmtcur->param_argv) * argc);
-
     return SQLITE_OK;
+}
+
+// col_is_used reports whether input column col_index has already been assigned
+// an equality constraint in index_info->aConstraintUsage[0..n-1].
+static bool col_is_used(const sqlite3_index_info* index_info,
+                        int n,
+                        int col_index,
+                        sqlite3_uint64 used_cols) {
+    if (col_index < 64)
+        return (used_cols & (1ull << col_index)) != 0;
+    for (int j = 0; j < n; j++) {
+        if (index_info->aConstraintUsage[j].argvIndex == col_index + 1)
+            return true;
+    }
+    return false;
 }
 
 // define_vtab_best_index plans a query: the function's parameters (hidden columns)
@@ -363,6 +386,10 @@ static int define_vtab_best_index(sqlite3_vtab* pVTab, sqlite3_index_info* index
             return SQLITE_CONSTRAINT;
 
         int col_index = index_info->aConstraint[i].iColumn - num_outputs;
+        // only bind the first equality constraint per input column; leave duplicates
+        // for SQLite to check against the hidden column via xColumn
+        if (col_is_used(index_info, i, col_index, used_cols))
+            continue;
         index_info->aConstraintUsage[i].argvIndex = col_index + 1;
         index_info->aConstraintUsage[i].omit = 1;
 
