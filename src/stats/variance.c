@@ -58,10 +58,12 @@ void var_remove(Variance* v, double x) {
         // x - mean overflowed, but the mean itself doesn't.
         v->mean += v->mean / v->n - x / v->n;
     }
-    v->m2 -= delta * (x - v->mean);
-    // Rounding can take a near-zero m2 below zero.
-    if (v->m2 < 0) {
-        v->m2 = 0;
+    if (isfinite(v->m2)) {
+        v->m2 -= delta * (x - v->mean);
+        // Rounding can take a near-zero m2 below zero.
+        if (v->m2 < 0) {
+            v->m2 = 0;
+        }
     }
 }
 
