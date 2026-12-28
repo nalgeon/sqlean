@@ -165,7 +165,7 @@ select '09_07', group_concat(quote(v)) = 'NULL,NULL,NULL,2.0' from (select stats
 -- skipped values are not removed
 select '09_08', group_concat(quote(v)) = 'NULL,NULL,0.0' from (select stats_stddev_pop(column1) over (rows 1 preceding) v from (values (null), ('abc'), (2)));
 -- removing a value after m2 overflows to +Inf keeps +Inf instead of producing NaN (NULL)
-select '09_09', group_concat(quote(v)) = 'NULL,9.0e+999,9.0e+999' from (select stats_var_samp(column1) over (rows 1 preceding) v from (values (1e200), (-1e200), (1.0)));
+select '09_09', group_concat(quote(v)) = 'NULL,9.0e+999,9.0e+999' from (select stats_var_samp(column1) over (rows 1 preceding) v from (values (1e308), (-1e308), (1.0)));
 
 -- NULL values are skipped, no rows or only NULLs give NULL
 select '10_01', stats_median(column1) = 2.0 from (values (1), (null), (3));

@@ -107,11 +107,12 @@ static void test_var_remove(void) {
     assert(var_pop(w, &got) && got >= 0 && got < 1e-15);
 
     // once m2 overflows to +Inf, removing values keeps +Inf instead of turning into NaN
+    // (1.5e308 makes x - mean itself overflow, so the test catches NaN even with FMA contraction)
     Variance o = {0};
-    var_add(&o, 1e200);
-    var_add(&o, -1e200);
+    var_add(&o, 1.5e308);
+    var_add(&o, -1.5e308);
     var_add(&o, 1.0);
-    var_remove(&o, 1e200);
+    var_remove(&o, 1.5e308);
     assert(var_samp(o, &got) && isinf(got) && got > 0);
     assert(var_pop(o, &got) && isinf(got) && got > 0);
     assert(var_stddev_samp(o, &got) && isinf(got) && got > 0);
