@@ -105,6 +105,17 @@ static void test_var_remove(void) {
     var_add(&w, 0.7);
     var_remove(&w, 0.7);
     assert(var_pop(w, &got) && got >= 0 && got < 1e-15);
+
+    // once m2 overflows to +Inf, removing values keeps +Inf instead of turning into NaN
+    Variance o = {0};
+    var_add(&o, 1e200);
+    var_add(&o, -1e200);
+    var_add(&o, 1.0);
+    var_remove(&o, 1e200);
+    assert(var_samp(o, &got) && isinf(got) && got > 0);
+    assert(var_pop(o, &got) && isinf(got) && got > 0);
+    assert(var_stddev_samp(o, &got) && isinf(got) && got > 0);
+    assert(var_stddev_pop(o, &got) && isinf(got) && got > 0);
     printf("OK\n");
 }
 
